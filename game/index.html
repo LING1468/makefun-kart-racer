@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turbo Picnic Grand Prix</title>
+<style>
+  body { margin: 0; background: #2b5d34; display: grid; place-items: center;
+         min-height: 100vh; font-family: Verdana, sans-serif; }
+  #stage { width: min(98vw, 1060px); }
+  #stage svg { width: 100%; height: auto; display: block; border-radius: 14px;
+               box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  .bar { display: flex; gap: 10px; justify-content: center; margin-top: 12px; }
+  button { font: inherit; font-size: 16px; padding: 10px 22px; border: 0;
+           border-radius: 999px; background: #ffe066; color: #5c3d00;
+           cursor: pointer; font-weight: bold; }
+  button:hover { background: #ffd43b; }
+  p { color: #d3f9d8; text-align: center; margin: 10px 0 0; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div class="bar">
+  <button id="start">🏁 Start race</button>
+  <button id="item">🎁 Use item</button>
+  <button id="sound">🔊 Sound on</button>
+</div>
+<p>Arrows / WASD to drive, Space for your item. Hold a steer through a
+corner to drift, release for boost. Three laps, eight karts, one picnic.</p>
+<script type="module">
+import { newRace, stepRace, renderRace, TRACK } from "./scene.js";
+
+const stage = document.getElementById("stage");
+const params = new URLSearchParams(location.search);
+let race = newRace();
+const input = { up: false, down: false, left: false, right: false, item: false };
+let soundOn = true;
+let audio = null;
+
+function beep(freq, dur = 0.12, type = "square", gain = 0.05) {
+  if (!soundOn) return;
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const osc = audio.createOscillator(), g = audio.createGain();
+    osc.type = type; osc.frequency.value = freq;
+    g.gain.setValueAtTime(gain, audio.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + dur);
+    osc.connect(g).connect(audio.destination);
+    osc.start(); osc.stop(audio.currentTime + dur);
+  } catch { /* sound is decoration, never a blocker */ }
+}
+
+// Screenshot states (?shot=grid|race|finish): the same seeded
+// scenes the entry screenshots were rendered from.
+const shot = params.get("shot");
+if (shot === "race" || shot === "finish") {
+  race.phase = "racing";
+  const spots = shot === "race"
+    ? [0.315, 0.30, 0.335, 0.285, 0.35, 0.27, 0.36, 0.255]
+    : [2.985, 2.94, 3.001, 2.90, 2.86, 2.82, 2.78, 2.74];
+  race.karts.forEach((k, i) => {
+    k.s = spots[i] * TRACK.length;
+    k.d = [-8, 18, -26, 30, -34, 6, -14, 24][i];
+    k.speed = 280; k.lap = shot === "race" ? 2 : 3;
+    if (shot === "finish" && i === 2) k.finished = 118.4;
+  });
+  race.player.item = "mushroom";
+  race.player.boost = 0.8;
+  race.clock = shot === "race" ? 64.2 : 121.7;
+  race.message = shot === "race" ? "Final lap!" : "";
+  race.messageUntil = race.clock + 2;
+  if (shot === "finish") {
+    race.player.finished = 121.7;
+    race.player.bestLap = 38.6;
+    race.phase = "finished";
+  }
+}
+
+const KEYMAP = {
+  ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down",
+  ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right",
+};
+let lastPhase = race.phase, lastCountdown = Math.ceil(race.countdown);
+addEventListener("keydown", (e) => {
+  if (KEYMAP[e.code]) { input[KEYMAP[e.code]] = true; e.preventDefault(); }
+  if (e.code === "Space" || e.code === "ShiftLeft") { input.item = true; e.preventDefault(); }
+  if (e.code === "Enter" && race.phase === "finished") restart();
+  if (e.code === "KeyM") toggleSound();
+});
+addEventListener("keyup", (e) => {
+  if (KEYMAP[e.code]) input[KEYMAP[e.code]] = false;
+  if (e.code === "Space" || e.code === "ShiftLeft") input.item = false;
+});
+// Touch: left/right halves steer, top half accelerates.
+stage.addEventListener("pointerdown", (e) => {
+  const r = stage.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  input.left = x < 0.4; input.right = x > 0.6; input.up = y < 0.75;
+});
+stage.addEventListener("pointerup", () => {
+  input.left = input.right = input.up = false;
+});
+
+function restart() {
+  race = newRace();
+  beep(660, 0.15);
+}
+function toggleSound() {
+  soundOn = !soundOn;
+  document.getElementById("sound").textContent = soundOn ? "🔊 Sound on" : "🔇 Sound off";
+}
+document.getElementById("start").onclick = restart;
+document.getElementById("item").onclick = () => { input.item = true; setTimeout(() => input.item = false, 120); };
+document.getElementById("sound").onclick = toggleSound;
+
+let last = performance.now();
+function frame(now) {
+  const dt = (now - last) / 1000;
+  last = now;
+  if (!shot) stepRace(race, input, dt);
+  const cd = Math.ceil(race.countdown);
+  if (race.phase === "countdown" && cd !== lastCountdown && cd > 0) beep(440, 0.14);
+  if (lastPhase === "countdown" && race.phase === "racing") beep(880, 0.3);
+  if (lastPhase !== "finished" && race.phase === "finished") {
+    beep(784, 0.18); setTimeout(() => beep(988, 0.18), 160);
+    setTimeout(() => beep(1175, 0.3), 320);
+  }
+  lastPhase = race.phase; lastCountdown = cd;
+  stage.innerHTML = renderRace(race);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
