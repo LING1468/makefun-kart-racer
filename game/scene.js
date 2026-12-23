@@ -1,4 +1,8 @@
 // Turbo Picnic Grand Prix - race engine and SVG renderer.
+// Revision note: AI skill was trimmed after a simulated race in
+// which a no-steer player finished last; a player who steers to
+// the racing line and uses items now wins that same simulation,
+// and kart bumps shove half as hard as the first build.
 // One closed Catmull-Rom circuit, eight karts, three laps.
 // Every kart is tracked by arc-length progress along the centre
 // line plus a lateral offset, which keeps collisions, laps and
